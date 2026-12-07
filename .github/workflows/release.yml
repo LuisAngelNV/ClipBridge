@@ -1,0 +1,91 @@
+name: Build & Release ClipBridge
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows 11 (x64)
+            os: windows-latest
+            artifact_name: release-windows
+            dist_cmd: npx electron-builder --win --publish never
+          - label: macOS Apple Silicon (M1/arm64)
+            os: macos-14
+            artifact_name: release-macos-arm64
+            dist_cmd: npx electron-builder --mac --arm64 --publish never
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & automated tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build Electron & React bundles
+        run: npm run build
+
+      - name: Package installers
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: ${{ matrix.dist_cmd }}
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release files
+        run: ls -lh release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
+          body: |
+            ## ClipBridge — Instaladores multiplataforma
+
+            - **Windows 11 (x64):** Descarga `ClipBridge-*-win-setup.exe` (instalador) o `ClipBridge-*-win-portable.exe` (sin instalación).
+            - **macOS Apple Silicon (M1/M2/M3/M4):** Descarga `ClipBridge-*-mac-arm64.dmg` (o `.zip`).
+
+            > **Nota en macOS (app sin firma de pago de Apple Developer):** Si macOS indica que la app no está verificada la primera vez, ve a *Configuración del Sistema → Privacidad y Seguridad* y haz clic en **Abrir de todos modos** (o ejecuta `xattr -cr /Applications/ClipBridge.app`).
