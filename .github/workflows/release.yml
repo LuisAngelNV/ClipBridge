@@ -83,9 +83,28 @@ jobs:
           generate_release_notes: true
           files: release-assets/*
           body: |
-            ## ClipBridge — Instaladores multiplataforma
+            <div align="center">
+              <img src="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/docs/screenshots/hero-banner.png" alt="ClipBridge — macOS M1 y Windows 11" width="100%" />
+            </div>
 
-            - **Windows 11 (x64):** Descarga `ClipBridge-*-win-setup.exe` (instalador) o `ClipBridge-*-win-portable.exe` (sin instalación).
-            - **macOS Apple Silicon (M1/M2/M3/M4):** Descarga `ClipBridge-*-mac-arm64.dmg` (o `.zip`).
+            ## ClipBridge `${{ github.ref_name }}` — Instaladores multiplataforma
 
-            > **Nota en macOS (app sin firma de pago de Apple Developer):** Si macOS indica que la app no está verificada la primera vez, ve a *Configuración del Sistema → Privacidad y Seguridad* y haz clic en **Abrir de todos modos** (o ejecuta `xattr -cr /Applications/ClipBridge.app`).
+            Portapapeles cifrado en red local (**AES-256-GCM**, sin nube) para compartir **texto, código y capturas de pantalla** entre **Windows 11** y **macOS Apple Silicon** con historial persistente.
+
+            ### Descargas
+
+            | Plataforma | Archivo | Descripción |
+            | :--- | :--- | :--- |
+            | **Windows 11 (x64)** | `ClipBridge-*-win-setup.exe` | Instalador estándar (NSIS) |
+            | **Windows 11 (x64)** | `ClipBridge-*-win-portable.exe` | Versión portable sin instalación |
+            | **macOS Apple Silicon (M1/M2/M3/M4)** | `ClipBridge-*-mac-arm64.dmg` | Imagen de disco lista para arrastrar a Aplicaciones |
+            | **macOS Apple Silicon (M1/M2/M3/M4)** | `ClipBridge-*-mac-arm64.zip` | Paquete comprimido `.app` |
+
+            ### Emparejamiento rápido
+
+            1. Instala y abre **ClipBridge** en ambos equipos conectados al mismo Wi-Fi / LAN.
+            2. Abre **Ajustes** (⚙️), configura el **mismo PIN** en ambos equipos y pulsa **Guardar nombre y PIN**.
+            3. Envía tu portapapeles actual con `Ctrl + Alt + C` (Windows) o `Cmd + Option + C` (macOS).
+
+            > [!NOTE]
+            > **macOS (app sin firma de pago de Apple Developer):** Si macOS indica que la app no está verificada la primera vez, ve a *Configuración del Sistema → Privacidad y Seguridad* y haz clic en **Abrir de todos modos** (o ejecuta `xattr -cr /Applications/ClipBridge.app`).
