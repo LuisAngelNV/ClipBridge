@@ -12,7 +12,7 @@
 [![Electron + React](https://img.shields.io/badge/Electron%2035-React%2019%20%2B%20TS-6366F1?style=for-the-badge&logo=electron&logoColor=white)](#stack-tecnológico)
 [![License: MIT](https://img.shields.io/badge/Licencia-MIT-475569?style=for-the-badge)](package.json)
 
-[Capturas](#-capturas-de-pantalla) · [Características](#-características-principales) · [Emparejamiento](#-cómo-emparejar-windows-11-y-mac-m1) · [Descargas y Releases](#-empaquetado-y-releases) · [Arquitectura](#arquitectura)
+[Capturas](#-capturas-de-pantalla) · [Características](#-características-principales) · [Emparejamiento](#-cómo-emparejar-windows-11-y-mac-m1) · [Descargas y Releases](#-empaquetado-y-releases) · [Solución de problemas](docs/TROUBLESHOOTING.md) · [Arquitectura](#arquitectura)
 
 <br />
 
@@ -143,13 +143,7 @@ npm run dev
 > [!TIP]
 > **Compatibilidad con Node.js 24.16+ / 26+ y npm 12+:**
 > `package.json` ya incluye `"overrides": { "yauzl": "^3.3.1" }` (corrige el bug de extracción silenciosa de Electron en Node 24.16+/26+, `electron/electron#51619`) y `"allowScripts"` para `electron` y `esbuild`.
-> Si ya tenías una instalación previa y ves `Electron failed to install correctly`, elimina `node_modules/electron` y reinstala:
->
-> ```bash
-> npm install
-> npm rebuild electron
-> npm run dev
-> ```
+> Si ya tenías una instalación previa y ves `Electron failed to install correctly`, elimina `node_modules/electron`, ejecuta `npm install` y consulta la guía completa en [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 O compilar y ejecutar en modo producción:
 
@@ -222,6 +216,7 @@ ClipBridge/
 ├── scripts/build-electron.mjs       # Build de Electron con esbuild
 └── docs/
     ├── IMPLEMENTATION_PLAN.md       # Plan de implementación y alcance detallado
+    ├── TROUBLESHOOTING.md           # Solución de problemas (Node 24/26, npm 12, macOS, LAN)
     └── screenshots/                 # Capturas de pantalla y hero banner
 ```
 
