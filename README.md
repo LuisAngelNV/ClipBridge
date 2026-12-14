@@ -140,6 +140,16 @@ npm install
 npm run dev
 ```
 
+> [!TIP]
+> **¿Usas Node.js 26+ / npm 12+ y te aparece `Electron failed to install correctly`?**
+> En npm 12+, los scripts `postinstall` vienen bloqueados por defecto (`allowScripts`), lo que impide que se descargue el binario de Electron. Aprueba los scripts de `electron` y `esbuild` y vuelve a construirlos:
+>
+> ```bash
+> npm install-scripts approve electron esbuild
+> npm rebuild electron esbuild
+> npm run dev
+> ```
+
 O compilar y ejecutar en modo producción:
 
 ```bash
