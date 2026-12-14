@@ -29,6 +29,10 @@ const api: ClipBridgeAPI = {
     ipcRenderer.invoke('clipbridge:remove-manual-peer', hostOrIp),
   regeneratePin: () =>
     ipcRenderer.invoke('clipbridge:regenerate-pin'),
+  getMobileQr: (preferredIp?: string) =>
+    ipcRenderer.invoke('clipbridge:get-mobile-qr', preferredIp),
+  getItemImage: (id: string) =>
+    ipcRenderer.invoke('clipbridge:get-item-image', id),
   hideWindow: () =>
     ipcRenderer.invoke('clipbridge:hide-window'),
 
@@ -51,6 +55,11 @@ const api: ClipBridgeAPI = {
     const listener = (_event: Electron.IpcRendererEvent, toast: ToastNotice) => cb(toast);
     ipcRenderer.on('clipbridge:toast', listener);
     return () => ipcRenderer.off('clipbridge:toast', listener);
+  },
+  onOpenMobileQr: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('clipbridge:open-mobile-qr', listener);
+    return () => ipcRenderer.off('clipbridge:open-mobile-qr', listener);
   },
 };
 

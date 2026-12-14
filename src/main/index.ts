@@ -6,16 +6,20 @@ import {
   globalShortcut,
   ipcMain,
   Menu,
+  nativeImage,
   Notification,
   Tray,
 } from 'electron';
-import { generatePin } from '../core/crypto';
-import { HistoryStore } from '../core/historyStore';
+import QRCode from 'qrcode';
+import { deriveMobileToken, generatePin } from '../core/crypto';
+import { HistoryStore, parseDataUrl } from '../core/historyStore';
+import { MobileBridge } from '../core/mobileBridge';
 import { SettingsStore } from '../core/settingsStore';
 import { getLocalIPv4Addresses, SyncEngine } from '../core/syncEngine';
 import type {
   AppSettings,
   ClipboardItem,
+  MobileQrInfo,
   SendResult,
   SyncStatus,
   ToastNotice,
@@ -30,9 +34,54 @@ let tray: Tray | null = null;
 let settingsStore: SettingsStore;
 let historyStore: HistoryStore;
 let syncEngine: SyncEngine;
+let mobileBridge: MobileBridge;
 let watcher: ClipboardWatcher;
 let isQuitting = false;
 let shortcutsRegistered = { send: false, toggle: false };
+const rendererThumbCache = new Map<string, string>();
+
+function getRendererThumbnail(item: ClipboardItem): string | undefined {
+  if (item.type !== 'image' || !item.imageDataUrl) return item.imageDataUrl;
+  const cached = rendererThumbCache.get(item.hash);
+  if (cached) return cached;
+
+  // Small images (< 90 KB) don't need thumbnail downscaling
+  if (item.byteSize > 0 && item.byteSize < 90 * 1024) {
+    rendererThumbCache.set(item.hash, item.imageDataUrl);
+    return item.imageDataUrl;
+  }
+
+  try {
+    const parsed = parseDataUrl(item.imageDataUrl);
+    if (!parsed) return item.imageDataUrl;
+    const img = nativeImage.createFromBuffer(parsed.buffer);
+    if (img.isEmpty()) return item.imageDataUrl;
+    const size = img.getSize();
+    const resized =
+      size.width > 520 || size.height > 520
+        ? size.width >= size.height
+          ? img.resize({ width: 520, quality: 'good' })
+          : img.resize({ height: 520, quality: 'good' })
+        : img;
+    const thumbBuf = resized.toJPEG(74);
+    if (thumbBuf.length === 0) return item.imageDataUrl;
+    const thumbUrl = `data:image/jpeg;base64,${thumbBuf.toString('base64')}`;
+    if (rendererThumbCache.size > 60) {
+      const oldestKey = rendererThumbCache.keys().next().value;
+      if (oldestKey) rendererThumbCache.delete(oldestKey);
+    }
+    rendererThumbCache.set(item.hash, thumbUrl);
+    return thumbUrl;
+  } catch {
+    return item.imageDataUrl;
+  }
+}
+
+function buildRendererHistory(items: ClipboardItem[]): ClipboardItem[] {
+  return items.map((item) =>
+    item.type === 'image' ? { ...item, imageDataUrl: getRendererThumbnail(item) } : item
+  );
+}
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -44,7 +93,9 @@ if (!gotSingleInstanceLock) {
 }
 
 function buildSyncStatus(): SyncStatus {
-  const peers = syncEngine ? syncEngine.getPeers() : [];
+  const desktopPeers = syncEngine ? syncEngine.getPeers() : [];
+  const mobilePeers = mobileBridge ? mobileBridge.getConnectedPeers() : [];
+  const peers = [...desktopPeers, ...mobilePeers];
   const connectedCount = peers.filter((p) => p.status === 'connected').length;
   return {
     localIps: getLocalIPv4Addresses(),
@@ -63,7 +114,9 @@ function pushToRenderer(channel: string, payload: unknown): void {
 }
 
 function pushHistory(): void {
-  pushToRenderer('clipbridge:history-updated', historyStore.getAll());
+  const items = historyStore.getAll();
+  pushToRenderer('clipbridge:history-updated', buildRendererHistory(items));
+  mobileBridge?.broadcastHistory(items);
 }
 
 function pushStatus(): void {
@@ -143,6 +196,34 @@ function registerShortcuts(): void {
   pushStatus();
 }
 
+function dispatchItemToAllPeers(item: ClipboardItem): SendResult {
+  const settings = settingsStore.get();
+  if (settings.paused) {
+    return {
+      ok: false,
+      sentTo: 0,
+      peerNames: [],
+      reason: 'La sincronización está pausada.',
+    };
+  }
+
+  const desktopRes = syncEngine.sendClipboardItem(item);
+  const mobilePeers = mobileBridge ? mobileBridge.getConnectedPeers() : [];
+  const mobileNames = mobilePeers.map((p) => p.deviceName);
+  const allPeerNames = [...desktopRes.peerNames, ...mobileNames];
+
+  if (allPeerNames.length === 0) {
+    return desktopRes;
+  }
+
+  return {
+    ok: true,
+    sentTo: allPeerNames.length,
+    peerNames: allPeerNames,
+    item: { ...item, synced: true },
+  };
+}
+
 function handleSendCurrentClipboard(): SendResult {
   const snapshot = watcher.readCurrent();
   if (snapshot.tooLarge) {
@@ -165,13 +246,11 @@ function handleSendCurrentClipboard(): SendResult {
   }
 
   const saved = historyStore.add(snapshot.item);
-  pushHistory();
-
-  const result = syncEngine.sendClipboardItem(saved);
+  const result = dispatchItemToAllPeers(saved);
   if (result.ok) {
     historyStore.markSynced(saved.id);
-    pushHistory();
   }
+  pushHistory();
   return result;
 }
 
@@ -186,7 +265,7 @@ function handleSendItemById(id: string): SendResult {
     };
   }
 
-  const result = syncEngine.sendClipboardItem(item);
+  const result = dispatchItemToAllPeers(item);
   if (result.ok) {
     historyStore.markSynced(item.id);
     pushHistory();
@@ -283,6 +362,13 @@ function refreshTray(): void {
       click: () => showMainWindow(),
     },
     {
+      label: 'Conectar celular por QR...',
+      click: () => {
+        showMainWindow();
+        pushToRenderer('clipbridge:open-mobile-qr', true);
+      },
+    },
+    {
       label: `Enviar portapapeles ahora (${formatShortcutDisplay(settings.sendShortcut)})`,
       click: () => {
         const res = handleSendCurrentClipboard();
@@ -299,6 +385,7 @@ function refreshTray(): void {
       click: () => {
         const updated = settingsStore.update({ paused: !settings.paused });
         syncEngine.setPaused(updated.paused);
+        mobileBridge?.broadcastStatus();
         pushSettings();
       },
     },
@@ -338,7 +425,7 @@ function createTray(): void {
 function registerIpcHandlers(): void {
   ipcMain.handle('clipbridge:get-state', () => ({
     settings: settingsStore.get(),
-    history: historyStore.getAll(),
+    history: buildRendererHistory(historyStore.getAll()),
     status: buildSyncStatus(),
   }));
 
@@ -368,6 +455,15 @@ function registerIpcHandlers(): void {
         deviceName: updated.deviceName,
         manualPeers: updated.manualPeers,
       });
+    }
+    if (patch.pin !== undefined && patch.pin !== prev.pin) {
+      mobileBridge?.disconnectAllForPinChange();
+    } else if (
+      patch.paused !== undefined ||
+      patch.deviceName !== undefined ||
+      patch.maxImageSizeMB !== undefined
+    ) {
+      mobileBridge?.broadcastStatus();
     }
     if (
       patch.sendShortcut !== undefined ||
@@ -411,19 +507,19 @@ function registerIpcHandlers(): void {
   ipcMain.handle('clipbridge:toggle-pin', (_event, id: string) => {
     const items = historyStore.togglePin(id);
     pushHistory();
-    return items;
+    return buildRendererHistory(items);
   });
 
   ipcMain.handle('clipbridge:delete-item', (_event, id: string) => {
     const items = historyStore.remove(id);
     pushHistory();
-    return items;
+    return buildRendererHistory(items);
   });
 
   ipcMain.handle('clipbridge:clear-history', (_event, includePinned = false) => {
     const items = historyStore.clear(includePinned);
     pushHistory();
-    return items;
+    return buildRendererHistory(items);
   });
 
   ipcMain.handle('clipbridge:add-manual-peer', async (_event, hostOrIp: string) => {
@@ -453,9 +549,50 @@ function registerIpcHandlers(): void {
   ipcMain.handle('clipbridge:regenerate-pin', async () => {
     const updated = settingsStore.update({ pin: generatePin(6) });
     await syncEngine.updateConfig({ pin: updated.pin });
+    mobileBridge?.disconnectAllForPinChange();
     pushSettings();
     pushStatus();
     return updated;
+  });
+
+  ipcMain.handle(
+    'clipbridge:get-mobile-qr',
+    async (_event, preferredIp?: string): Promise<MobileQrInfo | null> => {
+      const availableIps = getLocalIPv4Addresses();
+      if (availableIps.length === 0) return null;
+
+      const selectedIp =
+        preferredIp && availableIps.includes(preferredIp) ? preferredIp : availableIps[0];
+      const settings = settingsStore.get();
+      const port = syncEngine ? syncEngine.getListeningPort() : settings.port;
+      const token = deriveMobileToken(settings.pin);
+      const url = `http://${selectedIp}:${port}/m?t=${token}`;
+      const displayUrl = `http://${selectedIp}:${port}/m`;
+
+      const qrDataUrl = await QRCode.toDataURL(url, {
+        width: 280,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: {
+          dark: '#0f172a',
+          light: '#ffffff',
+        },
+      });
+
+      return {
+        url,
+        displayUrl,
+        ip: selectedIp,
+        port,
+        qrDataUrl,
+        availableIps,
+      };
+    }
+  );
+
+  ipcMain.handle('clipbridge:get-item-image', (_event, id: string): string | null => {
+    const item = historyStore.getById(id);
+    return item?.type === 'image' ? (item.imageDataUrl ?? null) : null;
   });
 
   ipcMain.handle('clipbridge:hide-window', () => {
@@ -476,6 +613,66 @@ async function bootstrap(): Promise<void> {
   });
   historyStore.load();
 
+  mobileBridge = new MobileBridge({
+    getSettings: () => {
+      const s = settingsStore.get();
+      return {
+        deviceName: s.deviceName,
+        pin: s.pin,
+        paused: s.paused,
+        maxImageSizeMB: s.maxImageSizeMB,
+        port: syncEngine ? syncEngine.getListeningPort() : s.port,
+      };
+    },
+    getHistory: () => historyStore.getAll(),
+    getHistoryItemById: (id) => historyStore.getById(id),
+    onReceiveItem: (incomingItem) => {
+      let enriched = incomingItem;
+      if (
+        incomingItem.type === 'image' &&
+        incomingItem.imageDataUrl &&
+        (!incomingItem.imageWidth || !incomingItem.imageHeight)
+      ) {
+        const parsed = parseDataUrl(incomingItem.imageDataUrl);
+        if (parsed) {
+          const img = nativeImage.createFromBuffer(parsed.buffer);
+          if (!img.isEmpty()) {
+            const size = img.getSize();
+            enriched = {
+              ...incomingItem,
+              imageWidth: size.width,
+              imageHeight: size.height,
+            };
+          }
+        }
+      }
+
+      const saved = historyStore.add({ ...enriched, synced: true });
+      watcher.applyItemToLocalClipboard(saved);
+
+      // Relay mobile item automatically to connected desktop peers (e.g. Mac M1 / Windows 11)
+      const relay = syncEngine.sendClipboardItem(saved);
+      pushHistory();
+
+      const kindLabel = saved.type === 'image' ? 'Imagen' : 'Texto';
+      const relaySuffix =
+        relay.ok && relay.peerNames.length > 0
+          ? ` (+ ${relay.peerNames.join(', ')})`
+          : '';
+      emitToast(
+        'success',
+        `${kindLabel} recibido de ${saved.originDeviceName}${relaySuffix} — listo para pegar`,
+        !mainWindow?.isVisible()
+      );
+
+      return { saved, relayedTo: relay.peerNames };
+    },
+  });
+
+  mobileBridge.on('clients-changed', () => {
+    pushStatus();
+  });
+
   syncEngine = new SyncEngine({
     deviceId: settings.deviceId,
     deviceName: settings.deviceName,
@@ -483,6 +680,8 @@ async function bootstrap(): Promise<void> {
     port: settings.port,
     manualPeers: settings.manualPeers,
     enableMdns: true,
+    httpHandler: mobileBridge.handleHttpRequest,
+    wsUpgradeHandler: mobileBridge.handleWsUpgrade,
   });
   syncEngine.setPaused(settings.paused);
 
@@ -510,7 +709,7 @@ async function bootstrap(): Promise<void> {
   });
 
   watcher = new ClipboardWatcher({
-    pollIntervalMs: 450,
+    pollIntervalMs: 700,
     getDeviceMeta: () => {
       const s = settingsStore.get();
       return {
@@ -527,7 +726,7 @@ async function bootstrap(): Promise<void> {
 
     const currentSettings = settingsStore.get();
     if (currentSettings.syncMode === 'auto' && !currentSettings.paused) {
-      const res = syncEngine.sendClipboardItem(saved);
+      const res = dispatchItemToAllPeers(saved);
       if (res.ok) {
         historyStore.markSynced(saved.id);
         pushHistory();
@@ -570,6 +769,7 @@ app.on('before-quit', () => {
   isQuitting = true;
   globalShortcut.unregisterAll();
   watcher?.stop();
+  mobileBridge?.stop();
   void syncEngine?.stop();
 });
 

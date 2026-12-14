@@ -13,9 +13,11 @@ import {
   Pin,
   Play,
   Plus,
+  QrCode,
   RefreshCw,
   Send,
   Settings,
+  Smartphone,
   Trash2,
   Wifi,
   X,
@@ -23,6 +25,7 @@ import {
 import type {
   AppSettings,
   ClipboardItem,
+  MobileQrInfo,
   SyncStatus,
   ToastNotice,
 } from '../shared/types';
@@ -70,6 +73,11 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const [lightboxItem, setLightboxItem] = useState<ClipboardItem | null>(null);
+  const [lightboxFullImage, setLightboxFullImage] = useState<string | null>(null);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrInfo, setQrInfo] = useState<MobileQrInfo | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [selectedQrIp, setSelectedQrIp] = useState<string>('');
 
   // Settings form drafts
   const [deviceNameDraft, setDeviceNameDraft] = useState('');
@@ -119,6 +127,9 @@ export default function App() {
         setToasts((prev) => prev.filter((t) => t.id !== toast.id));
       }, 3600);
     });
+    const unsubOpenQr = window.clipBridge.onOpenMobileQr(() => {
+      setQrModalOpen(true);
+    });
 
     return () => {
       mounted = false;
@@ -126,8 +137,47 @@ export default function App() {
       unsubStatus();
       unsubSettings();
       unsubToast();
+      unsubOpenQr();
     };
   }, []);
+
+  useEffect(() => {
+    if (!qrModalOpen) return;
+    let active = true;
+    setQrLoading(true);
+    window.clipBridge
+      .getMobileQr(selectedQrIp || undefined)
+      .then((info) => {
+        if (!active) return;
+        setQrInfo(info);
+        if (info && !selectedQrIp) {
+          setSelectedQrIp(info.ip);
+        }
+      })
+      .finally(() => {
+        if (active) setQrLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [qrModalOpen, selectedQrIp, settings?.pin, status?.port]);
+
+  useEffect(() => {
+    if (!lightboxItem) {
+      setLightboxFullImage(null);
+      return;
+    }
+    let active = true;
+    setLightboxFullImage(null);
+    window.clipBridge.getItemImage(lightboxItem.id).then((fullDataUrl) => {
+      if (active && fullDataUrl) {
+        setLightboxFullImage(fullDataUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [lightboxItem?.id]);
 
   const filteredHistory = useMemo(() => {
     if (filter === 'all') return history;
@@ -137,6 +187,11 @@ export default function App() {
   const connectedPeers = useMemo(
     () => (status?.peers ?? []).filter((p) => p.status === 'connected'),
     [status]
+  );
+
+  const connectedMobilePeers = useMemo(
+    () => connectedPeers.filter((p) => p.source === 'mobile'),
+    [connectedPeers]
   );
 
   if (!settings || !status) {
@@ -238,6 +293,14 @@ export default function App() {
 
         <div className="header-actions">
           <button
+            className={`icon-btn ${qrModalOpen ? 'active' : connectedMobilePeers.length > 0 ? 'mobile-connected-btn' : ''}`}
+            onClick={() => setQrModalOpen(true)}
+            title="Conectar celular (Android / iPhone) por QR"
+          >
+            <QrCode size={15} />
+          </button>
+
+          <button
             className={`icon-btn ${settings.paused ? 'paused-btn' : ''}`}
             onClick={handleTogglePause}
             title={settings.paused ? 'Reanudar sincronización' : 'Pausar sincronización'}
@@ -330,6 +393,10 @@ export default function App() {
                   item.type === 'text' &&
                   ((item.text?.length ?? 0) > 220 || (item.text?.split('\n').length ?? 0) > 4);
                 const isMacOrigin = item.originPlatform === 'darwin';
+                const isMobileOrigin =
+                  item.originPlatform === 'android' ||
+                  item.originPlatform === 'ios' ||
+                  item.originPlatform === 'mobile';
 
                 return (
                   <article
@@ -338,8 +405,18 @@ export default function App() {
                   >
                     <div className="clip-meta">
                       <div className="clip-badges">
-                        <span className={`badge ${isMacOrigin ? 'mac' : 'win'}`}>
-                          {isMacOrigin ? <Laptop size={11} /> : <Monitor size={11} />}
+                        <span
+                          className={`badge ${
+                            isMobileOrigin ? 'mobile' : isMacOrigin ? 'mac' : 'win'
+                          }`}
+                        >
+                          {isMobileOrigin ? (
+                            <Smartphone size={11} />
+                          ) : isMacOrigin ? (
+                            <Laptop size={11} />
+                          ) : (
+                            <Monitor size={11} />
+                          )}
                           {item.originDeviceName}
                         </span>
                         {item.synced && (
@@ -384,11 +461,15 @@ export default function App() {
                           src={item.imageDataUrl}
                           alt="Captura en historial"
                           className="clip-image-thumb"
+                          loading="lazy"
+                          decoding="async"
                         />
                         <div className="clip-image-info">
                           <span>
                             <ImageIcon size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                            {item.imageWidth}×{item.imageHeight} px
+                            {item.imageWidth && item.imageHeight
+                              ? `${item.imageWidth}×${item.imageHeight} px`
+                              : 'Imagen'}
                           </span>
                           <span>{formatBytes(item.byteSize)}</span>
                         </div>
@@ -499,9 +580,14 @@ export default function App() {
               </div>
             </div>
 
-            <button className="btn-sm primary" style={{ alignSelf: 'flex-start' }} onClick={handleSaveIdentityAndPin}>
-              <Check size={13} /> Guardar nombre y PIN
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn-sm primary" onClick={handleSaveIdentityAndPin}>
+                <Check size={13} /> Guardar nombre y PIN
+              </button>
+              <button className="btn-sm" onClick={() => setQrModalOpen(true)}>
+                <QrCode size={13} /> Conectar celular (QR)
+              </button>
+            </div>
           </section>
 
           {/* Discovered & Manual Peers */}
@@ -534,7 +620,12 @@ export default function App() {
                         {peer.deviceName}
                       </span>
                       <span className="peer-sub">
-                        {peer.address}:{peer.port} · {peer.status === 'connected' ? 'Conectado' : peer.status}
+                        {peer.address}:{peer.port} ·{' '}
+                        {peer.source === 'mobile'
+                          ? 'Móvil QR'
+                          : peer.status === 'connected'
+                            ? 'Conectado'
+                            : peer.status}
                       </span>
                     </div>
                     {peer.source === 'manual' && (
@@ -711,11 +802,93 @@ export default function App() {
         </div>
       )}
 
-      {lightboxItem && lightboxItem.imageDataUrl && (
+      {qrModalOpen && (
+        <div className="modal-backdrop" onClick={() => setQrModalOpen(false)}>
+          <div className="qr-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="qr-modal-header">
+              <div className="section-title">
+                <Smartphone size={15} />
+                <span>Conectar celular (Android / iPhone)</span>
+              </div>
+              <button
+                className="btn-icon-sm"
+                onClick={() => setQrModalOpen(false)}
+                title="Cerrar"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <p className="qr-modal-desc">
+              Escanea el código con la cámara de tu celular en el <strong>mismo Wi-Fi</strong> para
+              enviar fotos e imágenes directo al portapapeles de este equipo (y de tus equipos
+              conectados).
+            </p>
+
+            {qrLoading && !qrInfo ? (
+              <div className="qr-placeholder">Generando código QR...</div>
+            ) : qrInfo ? (
+              <>
+                <div className="qr-box">
+                  <img src={qrInfo.qrDataUrl} alt="Código QR para conectar celular" />
+                </div>
+
+                {qrInfo.availableIps.length > 1 && (
+                  <div className="field">
+                    <label>Red / IP de este equipo (elige tu Wi-Fi si no carga)</label>
+                    <select
+                      className="select-input"
+                      value={qrInfo.ip}
+                      onChange={(e) => setSelectedQrIp(e.target.value)}
+                    >
+                      {qrInfo.availableIps.map((ip) => (
+                        <option key={ip} value={ip}>
+                          {ip}:{qrInfo.port}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="info-box">
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {qrInfo.displayUrl}
+                  </span>
+                  <button
+                    className="btn-sm"
+                    onClick={() => handleCopyAddress(qrInfo.displayUrl)}
+                  >
+                    <Copy size={12} /> Copiar
+                  </button>
+                </div>
+
+                <div className="qr-footer-meta">
+                  <span>PIN: <strong>{settings.pin}</strong></span>
+                  {connectedMobilePeers.length > 0 ? (
+                    <span className="qr-connected-pill">
+                      <span className="dot connected" />
+                      {connectedMobilePeers.map((p) => p.deviceName).join(', ')} conectado
+                    </span>
+                  ) : (
+                    <span>Sin apps que instalar · 100% LAN</span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="qr-placeholder">
+                No se detectó una dirección IP de red local. Verifica tu conexión Wi-Fi o Ethernet.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {lightboxItem && (lightboxFullImage || lightboxItem.imageDataUrl) && (
         <div className="lightbox" onClick={() => setLightboxItem(null)}>
           <img
-            src={lightboxItem.imageDataUrl}
+            src={lightboxFullImage || lightboxItem.imageDataUrl}
             alt="Vista previa completa"
+            decoding="async"
             onClick={(e) => e.stopPropagation()}
           />
           <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>

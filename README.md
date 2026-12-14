@@ -4,15 +4,16 @@
 
 # ClipBridge
 
-**Portapapeles cifrado en red local (texto e imágenes) con historial persistente para Windows 11 y macOS Apple Silicon.**
+**Portapapeles cifrado en red local (texto e imágenes) con historial persistente para Windows 11, macOS Apple Silicon y celulares (Android / iPhone) por código QR.**
 
 [![Windows 11](https://img.shields.io/badge/Windows%2011-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/LuisAngelNV/ClipBridge/releases)
 [![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon%20(M1+)-111827?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/LuisAngelNV/ClipBridge/releases)
-[![Cifrado AES-256-GCM](https://img.shields.io/badge/Cifrado-AES--256--GCM-10B981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#características-principales)
+[![Android & iPhone QR](https://img.shields.io/badge/Móviles-Android%20%26%20iPhone%20(QR)-10B981?style=for-the-badge&logo=qrcode&logoColor=white)](#-cómo-conectar-tu-celular-android-o-iphone-por-qr)
+[![Cifrado AES-256-GCM](https://img.shields.io/badge/Cifrado-AES--256--GCM-059669?style=for-the-badge&logo=letsencrypt&logoColor=white)](#características-principales)
 [![Electron + React](https://img.shields.io/badge/Electron%2035-React%2019%20%2B%20TS-6366F1?style=for-the-badge&logo=electron&logoColor=white)](#stack-tecnológico)
 [![License: MIT](https://img.shields.io/badge/Licencia-MIT-475569?style=for-the-badge)](package.json)
 
-[Capturas](#-capturas-de-pantalla) · [Características](#-características-principales) · [Emparejamiento](#-cómo-emparejar-windows-11-y-mac-m1) · [Descargas y Releases](#-empaquetado-y-releases) · [Solución de problemas](docs/TROUBLESHOOTING.md) · [Arquitectura](#arquitectura)
+[Capturas](#-capturas-de-pantalla) · [Características](#-características-principales) · [Emparejamiento PC/Mac](#-cómo-emparejar-windows-11-y-mac-m1) · [Celulares por QR](#-cómo-conectar-tu-celular-android-o-iphone-por-qr) · [Descargas y Releases](#-empaquetado-y-releases) · [Solución de problemas](docs/TROUBLESHOOTING.md) · [Arquitectura](#arquitectura)
 
 <br />
 
@@ -68,7 +69,8 @@ Además, es muy fácil copiar una línea y olvidar que la necesitabas en el otro
 ## ✨ Características principales
 
 - **Texto e imágenes (capturas de pantalla):** Compatible con comandos, logs, código y capturas (`Win+Shift+S` / `Cmd+Ctrl+Shift+4`). Las capturas pesadas (> 2 MB) se comprimen automáticamente para viajar rápido en Wi-Fi (límite configurable, 10 MB por defecto).
-- **Historial persistente (10 elementos por defecto):** Conserva tus últimos copiados entre reinicios, muestra de qué equipo vino cada ítem (`Mac` / `Win`), permite fijar ítems (**Pin**), filtrar por texto/imágenes, ampliar capturas y enviar cualquier elemento anterior al otro equipo con un clic.
+- **Celulares por código QR (Android y iPhone):** Escanea el QR desde el botón en la cabecera de ClipBridge para abrir la web móvil en tu red local (sin instalar apps), enviar fotos de galería o cámara directo al portapapeles de tu PC/Mac y ver/descargar el historial compartido en tiempo real.
+- **Historial persistente (10 elementos por defecto):** Conserva tus últimos copiados entre reinicios, muestra de qué equipo vino cada ítem (`Mac` / `Win` / `Móvil`), usa miniaturas cacheadas ligeras para un desplazamiento fluido incluso con varias fotos pesadas, permite fijar ítems (**Pin**), filtrar por texto/imágenes, ampliar capturas en alta resolución y enviar cualquier elemento anterior al otro equipo con un clic.
 - **Modo manual por atajo (predeterminado):** Todo lo que copias se registra localmente en tu historial, pero solo se envía al otro equipo cuando presionas el atajo o el botón **Enviar** (ideal para evitar compartir contraseñas por accidente). Si lo prefieres, puedes cambiar a **Modo Automático** o pausar en Ajustes.
 - **Red local segura (sin nube):** Descubrimiento automático por **mDNS/Bonjour** + respaldo por **IP manual** (LAN o Tailscale), con cifrado autenticado **AES-256-GCM** derivado de un PIN compartido.
 - **Bandeja del sistema / Menu Bar:** Cerrar la ventana minimiza la app en segundo plano para mantener activos los atajos y la recepción en tiempo real con notificaciones nativas.
@@ -95,6 +97,24 @@ _(Ambos atajos pueden personalizarse desde la pestaña de **Ajustes**.)_
 
 ---
 
+## 📱 Cómo conectar tu celular (Android o iPhone) por QR
+
+No necesitas instalar ninguna app en el teléfono ni usar servicios en la nube: ClipBridge sirve una interfaz web ligera (compatible con *Agregar a pantalla de inicio* / PWA) en el mismo puerto `45821` de tu red local.
+
+1. Abre **ClipBridge** en tu Windows 11 o Mac M1 y haz clic en el ícono de **código QR** en la barra superior (o desde el menú de la bandeja del sistema → *Conectar celular por QR...*).
+2. Escanea el código con la cámara de tu **Android o iPhone** conectado al **mismo Wi-Fi** (el QR autentica automáticamente usando un token derivado de tu PIN).
+3. **Enviar imágenes y fotos a tu PC/Mac:**
+   - Toca **Elegir fotos** (soporta seleccionar varias a la vez) o **Tomar foto** con la cámara.
+   - Puedes alternar entre **Rápida (HD)** (optimiza fotos pesadas automáticamente para que lleguen en milisegundos) y **Original**.
+   - La imagen cae directo en el **portapapeles** de tu equipo (lista para `Ctrl+V` / `Cmd+V`) y se **reenvía automáticamente** al otro equipo conectado (si escaneaste en Windows y tu Mac está enlazada, llega a ambas).
+4. **Recibir capturas y texto en tu celular:**
+   - El historial compartido se actualiza en tiempo real; puedes ampliar imágenes, descargarlas (en iPhone también puedes mantener presionada la foto → *Guardar en Fotos*) y copiar texto con un toque.
+
+> [!TIP]
+> Si tu equipo tiene varias redes (por ejemplo **Docker**, **WSL** o **Tailscale**) y la página no carga al escanear, selecciona tu IP de Wi-Fi (usualmente `192.168.x.x`) en el desplegable dentro del modal del QR.
+
+---
+
 ## 📦 Empaquetado y Releases
 
 ### Descargar instaladores (GitHub Releases)
@@ -112,8 +132,8 @@ _(Ambos atajos pueden personalizarse desde la pestaña de **Ajustes**.)_
 El repositorio incluye el workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) que compila automáticamente los instaladores de **Windows 11 (x64)** y **macOS Apple Silicon (M1/arm64)** y los publica en **GitHub Releases** cada vez que subes un tag de versión:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 También puedes disparar compilaciones de prueba desde la pestaña **Actions → Build & Release ClipBridge → Run workflow**.
@@ -192,7 +212,12 @@ flowchart LR
         M_CRYPTO --> M_CLIP
     end
 
+    subgraph MOB["Android / iPhone (Web QR)"]
+        P_UI["Web Companion / PWA (Galería, Cámara, Historial)"]
+    end
+
     W_NET <-->|"LAN Wi-Fi / WebSocket cifrado"| M_NET
+    P_UI <-->|"LAN Wi-Fi / HTTP + WS (Token PIN)"| W_NET
 ```
 
 ### Estructura del proyecto
@@ -204,6 +229,8 @@ ClipBridge/
 │   ├── core/
 │   │   ├── crypto.ts                # Cifrado AES-256-GCM, scrypt y SHA-256
 │   │   ├── historyStore.ts          # Historial persistente de 10 ítems + limpieza de imágenes
+│   │   ├── mobileBridge.ts          # Servidor HTTP/WS móvil en puerto 45821 (fotos, texto y auth PIN)
+│   │   ├── mobileWebPage.ts         # Interfaz web móvil/PWA autocontenida (Android y iPhone)
 │   │   ├── settingsStore.ts         # Configuración persistente por equipo
 │   │   └── syncEngine.ts            # Motor WebSocket LAN + descubrimiento mDNS + IP manual
 │   ├── main/
@@ -220,10 +247,10 @@ ClipBridge/
     └── screenshots/                 # Capturas de pantalla y hero banner
 ```
 
-### Alcance actual (v1) y posibles mejoras (v2)
+### Alcance actual (v1.1) y posibles mejoras (v2)
 
-- **Incluido en v1:** Texto plano/código, imágenes y capturas hasta 10 MB, historial persistente de 10 ítems con Pin, modo manual/automático, cifrado LAN AES-256-GCM, mDNS + IP manual y releases automatizados en GitHub Actions.
-- **Ideas para v2:** Zona para arrastrar y enviar archivos pesados, búsqueda en el historial y firma de binarios para macOS/Windows.
+- **Incluido en v1.1:** Texto plano/código, imágenes y capturas hasta 10 MB, **soporte para móviles Android y iPhone por código QR** (galería, cámara, compresión HD/Original, historial en tiempo real y reenvío automático entre equipos), miniaturas cacheadas y detección rápida de portapapeles en macOS/Windows, historial persistente de 10 ítems con Pin, modo manual/automático, cifrado LAN AES-256-GCM, mDNS + IP manual y releases automatizados en GitHub Actions.
+- **Ideas para v2:** Zona para arrastrar y enviar archivos pesados, búsqueda en el historial, app nativa Android (menú Compartir) y firma de binarios para macOS/Windows.
 
 ---
 

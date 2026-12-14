@@ -1,4 +1,4 @@
-export type PlatformType = 'win32' | 'darwin' | 'linux' | 'unknown';
+export type PlatformType = 'win32' | 'darwin' | 'linux' | 'android' | 'ios' | 'mobile' | 'unknown';
 
 export type SyncMode = 'manual' | 'auto';
 
@@ -44,8 +44,17 @@ export interface PeerInfo {
   address: string;
   port: number;
   status: 'connected' | 'discovered' | 'connecting' | 'disconnected';
-  source: 'mdns' | 'manual' | 'incoming';
+  source: 'mdns' | 'manual' | 'incoming' | 'mobile';
   lastSeen: number;
+}
+
+export interface MobileQrInfo {
+  url: string;
+  displayUrl: string;
+  ip: string;
+  port: number;
+  qrDataUrl: string;
+  availableIps: string[];
 }
 
 export interface SyncStatus {
@@ -91,9 +100,12 @@ export interface ClipBridgeAPI {
   addManualPeer: (hostOrIp: string) => Promise<AppSettings>;
   removeManualPeer: (hostOrIp: string) => Promise<AppSettings>;
   regeneratePin: () => Promise<AppSettings>;
+  getMobileQr: (preferredIp?: string) => Promise<MobileQrInfo | null>;
+  getItemImage: (id: string) => Promise<string | null>;
   hideWindow: () => Promise<void>;
   onHistoryUpdated: (cb: (items: ClipboardItem[]) => void) => () => void;
   onStatusUpdated: (cb: (status: SyncStatus) => void) => () => void;
   onSettingsUpdated: (cb: (settings: AppSettings) => void) => () => void;
   onToast: (cb: (toast: ToastNotice) => void) => () => void;
+  onOpenMobileQr: (cb: () => void) => () => void;
 }

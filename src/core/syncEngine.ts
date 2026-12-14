@@ -1,5 +1,7 @@
 import EventEmitter from 'node:events';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
+import type { Duplex } from 'node:stream';
 import { Bonjour, type Browser, type Service } from 'bonjour-service';
 import WebSocket, { WebSocketServer } from 'ws';
 import type {
@@ -60,6 +62,9 @@ interface KnownTarget {
   connectingSocket?: WebSocket;
 }
 
+export type HttpRequestHandler = (req: IncomingMessage, res: ServerResponse) => void;
+export type WsUpgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
+
 export interface SyncEngineConfig {
   deviceId: string;
   deviceName: string;
@@ -68,25 +73,73 @@ export interface SyncEngineConfig {
   port: number;
   manualPeers?: string[];
   enableMdns?: boolean;
+  httpHandler?: HttpRequestHandler;
+  wsUpgradeHandler?: WsUpgradeHandler;
 }
 
 export function normalizePlatform(raw: string): PlatformType {
-  if (raw === 'win32' || raw === 'darwin' || raw === 'linux') return raw;
+  if (
+    raw === 'win32' ||
+    raw === 'darwin' ||
+    raw === 'linux' ||
+    raw === 'android' ||
+    raw === 'ios' ||
+    raw === 'mobile'
+  ) {
+    return raw;
+  }
   return 'unknown';
+}
+
+function scoreLocalAddress(ifaceName: string, address: string): number {
+  let score = 0;
+  const lower = ifaceName.toLowerCase();
+
+  const isVirtual =
+    /vethernet|wsl|docker|vmware|virtualbox|vbox|hyper-v|loopback|hamachi|zerotier|bridge\d|utun|tun\d|tap\d/.test(
+      lower
+    );
+
+  // Typical Wi-Fi / LAN subnets first
+  if (address.startsWith('192.168.')) score += 100;
+  else if (address.startsWith('10.')) score += 80;
+  else if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(address)) score += 60;
+  else if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address)) score += 35; // Tailscale / CGNAT
+  else score += 20;
+
+  if (/wi-?fi|wlan|^en0$|ethernet/.test(lower) && !isVirtual) {
+    score += 40;
+  }
+
+  if (isVirtual) {
+    score -= 90;
+  }
+
+  // Deprioritize APIPA 169.254.x.x
+  if (address.startsWith('169.254.')) {
+    score -= 150;
+  }
+
+  return score;
 }
 
 export function getLocalIPv4Addresses(): string[] {
   const interfaces = os.networkInterfaces();
-  const ips: string[] = [];
-  for (const entries of Object.values(interfaces)) {
+  const candidates: Array<{ address: string; score: number }> = [];
+  for (const [ifaceName, entries] of Object.entries(interfaces)) {
     if (!entries) continue;
     for (const iface of entries) {
       if (iface.family === 'IPv4' && !iface.internal) {
-        ips.push(iface.address);
+        candidates.push({
+          address: iface.address,
+          score: scoreLocalAddress(ifaceName, iface.address),
+        });
       }
     }
   }
-  return Array.from(new Set(ips));
+
+  candidates.sort((a, b) => b.score - a.score);
+  return Array.from(new Set(candidates.map((c) => c.address)));
 }
 
 export function parsePeerAddress(input: string, defaultPort: number): { host: string; port: number } | null {
@@ -105,7 +158,18 @@ export function parsePeerAddress(input: string, defaultPort: number): { host: st
 }
 
 export class SyncEngine extends EventEmitter {
-  private config: Required<SyncEngineConfig>;
+  private config: {
+    deviceId: string;
+    deviceName: string;
+    platform: PlatformType;
+    pin: string;
+    port: number;
+    manualPeers: string[];
+    enableMdns: boolean;
+  };
+  private httpHandler?: HttpRequestHandler;
+  private wsUpgradeHandler?: WsUpgradeHandler;
+  private httpServer: http.Server | null = null;
   private server: WebSocketServer | null = null;
   private bonjour: Bonjour | null = null;
   private publishedService: Service | null = null;
@@ -128,6 +192,16 @@ export class SyncEngine extends EventEmitter {
       manualPeers: config.manualPeers ?? [],
       enableMdns: config.enableMdns ?? true,
     };
+    this.httpHandler = config.httpHandler;
+    this.wsUpgradeHandler = config.wsUpgradeHandler;
+  }
+
+  public setHttpHandlers(
+    httpHandler?: HttpRequestHandler,
+    wsUpgradeHandler?: WsUpgradeHandler
+  ): void {
+    this.httpHandler = httpHandler;
+    this.wsUpgradeHandler = wsUpgradeHandler;
   }
 
   public async start(): Promise<number> {
@@ -185,6 +259,15 @@ export class SyncEngine extends EventEmitter {
       this.server = null;
       await new Promise<void>((resolve) => {
         srv.close(() => resolve());
+      });
+    }
+
+    if (this.httpServer) {
+      const httpSrv = this.httpServer;
+      this.httpServer = null;
+      httpSrv.closeAllConnections?.();
+      await new Promise<void>((resolve) => {
+        httpSrv.close(() => resolve());
       });
     }
 
@@ -253,7 +336,7 @@ export class SyncEngine extends EventEmitter {
   }
 
   public getListeningPort(): number {
-    const addr = this.server?.address();
+    const addr = this.httpServer?.address() ?? this.server?.address();
     if (addr && typeof addr === 'object') {
       return addr.port;
     }
@@ -347,9 +430,17 @@ export class SyncEngine extends EventEmitter {
 
   private startServer(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const server = new WebSocketServer({
-        host: '0.0.0.0',
-        port: this.config.port,
+      const httpServer = http.createServer((req, res) => {
+        if (this.httpHandler) {
+          this.httpHandler(req, res);
+          return;
+        }
+        res.writeHead(426, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('ClipBridge WebSocket endpoint');
+      });
+
+      const wss = new WebSocketServer({
+        noServer: true,
         maxPayload: MAX_PAYLOAD_BYTES,
       });
 
@@ -359,15 +450,32 @@ export class SyncEngine extends EventEmitter {
         reject(err);
       };
 
-      server.once('error', onError);
-      server.once('listening', () => {
-        server.off('error', onError);
-        this.server = server;
-        server.on('error', (err) => {
+      httpServer.once('error', onError);
+      httpServer.once('listening', () => {
+        httpServer.off('error', onError);
+        this.httpServer = httpServer;
+        this.server = wss;
+
+        httpServer.on('error', (err) => {
           this.lastError = err.message;
           this.emitStatus();
         });
-        server.on('connection', (socket, req) => {
+
+        httpServer.on('upgrade', (req, socket, head) => {
+          if (this.wsUpgradeHandler && this.wsUpgradeHandler(req, socket, head)) {
+            return;
+          }
+          wss.handleUpgrade(req, socket, head, (ws) => {
+            wss.emit('connection', ws, req);
+          });
+        });
+
+        wss.on('error', (err) => {
+          this.lastError = err.message;
+          this.emitStatus();
+        });
+
+        wss.on('connection', (socket, req) => {
           const remoteIp = cleanIp(req.socket.remoteAddress || 'unknown');
           this.attachSocketHandlers(socket, {
             address: remoteIp,
@@ -375,8 +483,11 @@ export class SyncEngine extends EventEmitter {
             source: 'incoming',
           });
         });
+
         resolve();
       });
+
+      httpServer.listen(this.config.port, '0.0.0.0');
     });
   }
 

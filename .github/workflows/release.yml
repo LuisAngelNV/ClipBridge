@@ -89,7 +89,7 @@ jobs:
 
             ## ClipBridge `${{ github.ref_name }}` — Instaladores multiplataforma
 
-            Portapapeles cifrado en red local (**AES-256-GCM**, sin nube) para compartir **texto, código y capturas de pantalla** entre **Windows 11** y **macOS Apple Silicon** con historial persistente.
+            Portapapeles cifrado en red local (**AES-256-GCM**, sin nube) para compartir **texto, código, capturas y fotos** entre **Windows 11**, **macOS Apple Silicon** y **celulares (Android / iPhone) por código QR** con historial persistente.
 
             ### Descargas
 
@@ -99,12 +99,14 @@ jobs:
             | **Windows 11 (x64)** | `ClipBridge-*-win-portable.exe` | Versión portable sin instalación |
             | **macOS Apple Silicon (M1/M2/M3/M4)** | `ClipBridge-*-mac-arm64.dmg` | Imagen de disco lista para arrastrar a Aplicaciones |
             | **macOS Apple Silicon (M1/M2/M3/M4)** | `ClipBridge-*-mac-arm64.zip` | Paquete comprimido `.app` |
+            | **Android / iPhone** | Integrado por **código QR** | Escanea el QR desde ClipBridge en el mismo Wi-Fi (sin instalar apps) |
 
             ### Emparejamiento rápido
 
             1. Instala y abre **ClipBridge** en ambos equipos conectados al mismo Wi-Fi / LAN.
             2. Abre **Ajustes** (⚙️), configura el **mismo PIN** en ambos equipos y pulsa **Guardar nombre y PIN**.
             3. Envía tu portapapeles actual con `Ctrl + Alt + C` (Windows) o `Cmd + Option + C` (macOS).
+            4. Para conectar tu **Android o iPhone**, haz clic en el ícono de **QR** en la cabecera y escanea con la cámara de tu celular.
 
             > [!NOTE]
             > **macOS (app sin firma de pago de Apple Developer):** Si macOS indica que la app no está verificada la primera vez, ve a *Configuración del Sistema → Privacidad y Seguridad* y haz clic en **Abrir de todos modos** (o ejecuta `xattr -cr /Applications/ClipBridge.app`).

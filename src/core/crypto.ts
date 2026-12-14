@@ -89,3 +89,21 @@ export function generatePin(length = 6): string {
   }
   return result;
 }
+
+export function deriveMobileToken(pin: string): string {
+  const key = deriveKey(pin);
+  return crypto
+    .createHmac('sha256', key)
+    .update('clipbridge-mobile-session-v1')
+    .digest('hex')
+    .slice(0, 24);
+}
+
+export function verifyMobileToken(candidate: string | null | undefined, pin: string): boolean {
+  if (!candidate || typeof candidate !== 'string') return false;
+  const expected = deriveMobileToken(pin);
+  const a = Buffer.from(candidate.trim(), 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
