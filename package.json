@@ -41,6 +41,13 @@
     "vitest": "^3.0.5",
     "wait-on": "^8.0.2"
   },
+  "overrides": {
+    "yauzl": "^3.3.1"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true,
+    "esbuild@0.25.12": true
+  },
   "build": {
     "appId": "com.clipbridge.app",
     "productName": "ClipBridge",
