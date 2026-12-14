@@ -22,7 +22,7 @@ jobs:
             artifact_name: release-windows
             dist_cmd: npx electron-builder --win --publish never
           - label: macOS Apple Silicon (M1/arm64)
-            os: macos-14
+            os: macos-15
             artifact_name: release-macos-arm64
             dist_cmd: npx electron-builder --mac --arm64 --publish never
 
